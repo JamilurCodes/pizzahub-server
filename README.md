@@ -1,0 +1,167 @@
+# PizzaHub — Server
+
+REST API for **PizzaHub**, a role-based pizza ordering and delivery platform. The Next.js client
+lives in a separate repository; this service owns the business data (menu items, orders,
+subscriptions), the Stripe webhook and the server-side authorization rules.
+
+## Features
+
+- **Public menu API** — approved items only, with search by name, category/location filters,
+  price sorting and pagination, plus a featured feed that promotes Premium vendors.
+- **Customer orders** — place orders against approved items, duplicate-order protection,
+  cancel pending orders, view personal order history.
+- **Vendor tools** — dashboard counters, menu CRUD with ownership checks, accept/reject pending
+  orders, free-plan limit of three active items.
+- **Admin tools** — platform statistics, user search/filter, block/unblock, menu moderation,
+  read-only transaction history.
+- **Stripe** — Premium subscription Checkout for vendors; Premium is activated only from a
+  signature-verified, idempotent webhook event.
+- **ImgBB** — server-side image uploads for menu items (the API key never reaches the browser).
+- **JWT authorization** — every private route verifies a Better Auth JWT against its JWKS
+  endpoint, then re-reads the user from MongoDB to enforce `role` and `isBlocked`.
+- **Validation and errors** — Zod schemas on request bodies, `400/401/403/404/409` semantics and a
+  single JSON error handler.
+
+## Tech stack
+
+| Package            | Why                                              |
+| ------------------ | ------------------------------------------------ |
+| `express` 5        | HTTP routing, native async error propagation     |
+| `mongodb`          | Official driver; Better Auth owns the `user` data |
+| `better-auth` (client) | Issues the JWTs this API verifies            |
+| `jose`             | Remote JWKS verification of Better Auth tokens    |
+| `zod`              | Request validation                               |
+| `stripe`           | Checkout Sessions and webhook signatures         |
+| `multer`           | In-memory multipart parsing for uploads          |
+| `cors`, `dotenv`   | Cross-origin access and local configuration      |
+| `typescript`, `tsx`| Type-safe build and dev reload                   |
+
+## Getting started
+
+```bash
+npm install
+cp .env.example .env      # fill in the values
+npm run dev               # http://localhost:5000
+```
+
+Production:
+
+```bash
+npm run build
+npm start
+```
+
+### Environment variables
+
+| Name                     | Required | Purpose                                                        |
+| ------------------------ | -------- | -------------------------------------------------------------- |
+| `PORT`                   | no       | API port (default `5000`)                                      |
+| `CLIENT_URL`             | no       | Allowed CORS origin (default `http://localhost:3000`)          |
+| `MONGODB_URI`            | yes      | MongoDB connection string                                      |
+| `DB_NAME`                | no       | Database name (default `pizzahub`)                             |
+| `BETTER_AUTH_URL`        | yes      | Public URL of the Next.js app; JWTs are verified at `/api/auth/jwks` |
+| `STRIPE_SECRET_KEY`      | no       | Enables vendor Checkout                                        |
+| `STRIPE_WEBHOOK_SECRET`  | no       | Required to verify webhook events                              |
+| `STRIPE_PREMIUM_AMOUNT`  | no       | Premium price in cents (default `1999`)                        |
+| `STRIPE_CURRENCY`        | no       | ISO currency (default `usd`)                                   |
+| `STRIPE_PREMIUM_DAYS`    | no       | Days added after a verified payment (default `30`)             |
+| `IMGBB_API_KEY`          | no       | Enables menu image uploads                                     |
+
+`.env` is git-ignored. Never commit real credentials.
+
+## API overview
+
+| Method | Route                            | Access            |
+| ------ | -------------------------------- | ----------------- |
+| GET    | `/health`                        | public            |
+| GET    | `/api/menu`                      | public            |
+| GET    | `/api/menu/featured`             | public            |
+| GET    | `/api/menu/:id`                  | public            |
+| GET    | `/api/me`                        | authenticated     |
+| POST   | `/api/orders`                    | customer, vendor  |
+| GET    | `/api/orders/mine`               | customer, vendor  |
+| PATCH  | `/api/orders/:id/cancel`         | owner             |
+| GET    | `/api/vendor/overview`           | vendor            |
+| GET    | `/api/vendor/menu`               | vendor            |
+| POST   | `/api/vendor/menu`               | vendor            |
+| PATCH  | `/api/vendor/menu/:id`           | owner vendor      |
+| DELETE | `/api/vendor/menu/:id`           | owner vendor      |
+| GET    | `/api/vendor/orders`             | vendor            |
+| PATCH  | `/api/vendor/orders/:id/status`  | owner vendor      |
+| GET    | `/api/subscriptions/status`      | vendor            |
+| POST   | `/api/subscriptions/checkout`    | vendor            |
+| POST   | `/api/uploads`                   | vendor, admin     |
+| GET    | `/api/admin/overview`            | admin             |
+| GET    | `/api/admin/users`               | admin             |
+| PATCH  | `/api/admin/users/:id/block`     | admin             |
+| GET    | `/api/admin/menu`                | admin             |
+| PATCH  | `/api/admin/menu/:id/status`     | admin             |
+| DELETE | `/api/admin/menu/:id`            | admin             |
+| GET    | `/api/admin/transactions`        | admin             |
+| POST   | `/api/stripe/webhook`            | Stripe signature  |
+
+### Query parameters (challenge requirement)
+
+`GET /api/menu` supports:
+
+- `search` — case-insensitive match on the item name
+- `category` — one of the six fixed categories
+- `location` — case-insensitive match on the vendor area/city
+- `sort` — `newest` (default), `price_asc`, `price_desc`
+- `page`, `limit` — pagination (max 50 per page)
+
+`GET /api/admin/users` supports `search`, `role`, `page`, `limit`.
+`GET /api/admin/menu` supports `search`, `status`, `page`, `limit`.
+
+## Authentication flow
+
+1. The client signs in with Better Auth and calls `/api/auth/token` to receive a JWT.
+2. Requests send `Authorization: Bearer <token>`.
+3. `requireAuth` verifies the signature, issuer and audience against
+   `${BETTER_AUTH_URL}/api/auth/jwks` using `jose`.
+4. The middleware re-reads the user from MongoDB (never trusting the token's role), rejects
+   missing users with `401` and blocked users with `403`.
+5. `requireRole("admin")` (and friends) enforces the role matrix per route.
+6. Ownership checks (vendor menu items, vendor orders, customer orders) run in the query filter,
+   so a forged id returns `404`/`403` instead of touching another user's data.
+
+## Admin account
+
+Public sign-up can only create `customer` or `vendor` accounts. Promote an existing user from the
+server:
+
+```bash
+npm run make-admin -- owner@example.com
+```
+
+## Stripe webhook
+
+```bash
+stripe listen --forward-to localhost:5000/api/stripe/webhook
+```
+
+Only `checkout.session.completed` / `checkout.session.async_payment_succeeded` with
+`payment_status === "paid"` activate Premium. The transaction row is inserted first and the unique
+index on `stripeSessionId` makes retries idempotent, so a replayed event cannot extend a
+subscription twice. Expired or failed sessions are recorded as `failed` transactions and never
+grant Premium.
+
+## Collections
+
+- `user` — Better Auth users plus `role`, `isBlocked`, `businessName`, `subscriptionPlan`,
+  `subscriptionExpiresAt`
+- `menuItems` — vendor menu with `status` (`pending | approved | rejected | inactive`)
+- `orders` — item snapshot, delivery details and `status`
+  (`pending | accepted | rejected | cancelled`)
+- `transactions` — Stripe session, amount, currency and `status`
+  (`pending | succeeded | failed`)
+
+## Scripts
+
+| Script              | Purpose                        |
+| ------------------- | ------------------------------ |
+| `npm run dev`       | Watch mode with `tsx`          |
+| `npm run build`     | Compile to `dist/`             |
+| `npm start`         | Run the compiled server        |
+| `npm run typecheck` | Type-check without emitting    |
+| `npm run make-admin`| Promote a user to admin        |
