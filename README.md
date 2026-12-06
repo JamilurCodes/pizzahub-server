@@ -69,6 +69,35 @@ npm start
 
 `.env` is git-ignored. Never commit real credentials.
 
+### Demo data
+
+`npm run seed` fills the database with a realistic marketplace and migrates menu
+documents created before the current schema (a single `image` string, no vendor,
+no status). It is safe to run more than once and only touches the demo accounts
+listed below, so real users are never modified.
+
+```bash
+# The client must be running: the script signs the demo accounts up through
+# Better Auth so passwords are hashed by the same code path as the UI.
+$env:SEED_PASSWORD="PizzaHub123!"
+npm run seed
+```
+
+| Role     | Email                            |
+| -------- | -------------------------------- |
+| Admin    | `admin@pizzahub.test`            |
+| Vendor   | `crustandember@pizzahub.test`    |
+| Vendor   | `slicestreet@pizzahub.test`      |
+| Vendor   | `goldenslice@pizzahub.test`      |
+| Customer | `customer@pizzahub.test`         |
+| Customer | `customer2@pizzahub.test`        |
+
+It creates 12 approved items (two per category), 2 pending items for the admin
+queue, one rejected and one inactive item, 6 orders across every status and one
+succeeded transaction. `Crust & Ember` is seeded as Premium so the premium badge
+and the featured placement can be demonstrated without Stripe.
+
+
 ## API overview
 
 | Method | Route                            | Access            |
