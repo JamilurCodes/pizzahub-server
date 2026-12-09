@@ -74,7 +74,9 @@ npm start
 `npm run seed` fills the database with a realistic marketplace and migrates menu
 documents created before the current schema (a single `image` string, no vendor,
 no status). It is safe to run more than once and only touches the demo accounts
-listed below, so real users are never modified.
+listed below, so real users are never modified. Existing demo accounts are reused;
+the script does not reset their passwords, so delete an account first if the
+documented password no longer works.
 
 ```bash
 # The client must be running: the script signs the demo accounts up through
@@ -137,7 +139,7 @@ and the featured placement can be demonstrated without Stripe.
 - `category` — one of the six fixed categories
 - `location` — case-insensitive match on the vendor area/city
 - `sort` — `newest` (default), `price_asc`, `price_desc`
-- `page`, `limit` — pagination (max 50 per page)
+- `page`, `limit` — pagination (default 12, max 60 per page)
 
 `GET /api/admin/users` supports `search`, `role`, `page`, `limit`.
 `GET /api/admin/menu` supports `search`, `status`, `page`, `limit`.
@@ -169,6 +171,14 @@ npm run make-admin -- owner@example.com
 stripe listen --forward-to localhost:5000/api/stripe/webhook
 ```
 
+Store the `whsec_...` value printed by the CLI in `STRIPE_WEBHOOK_SECRET`. Without it the
+endpoint returns `503` and no payment can activate Premium.
+
+For production, use a live `sk_live_...` key and the endpoint's signing secret from the Stripe
+dashboard, and register a publicly reachable URL such as
+`https://<api-host>/api/stripe/webhook`. Set `CLIENT_URL` and `BETTER_AUTH_URL` to the deployed
+origins as well.
+
 Only `checkout.session.completed` / `checkout.session.async_payment_succeeded` with
 `payment_status === "paid"` activate Premium. The transaction row is inserted first and the unique
 index on `stripeSessionId` makes retries idempotent, so a replayed event cannot extend a
@@ -193,4 +203,5 @@ grant Premium.
 | `npm run build`     | Compile to `dist/`             |
 | `npm start`         | Run the compiled server        |
 | `npm run typecheck` | Type-check without emitting    |
-| `npm run make-admin`| Promote a user to admin        |
+| `npm run make-admin`| `-- <email>` promote a user to admin |
+| `npm run seed`      | Seed demo data (client + `SEED_PASSWORD` required) |
