@@ -29,6 +29,8 @@ export async function closeDb() {
   await client.close();
 }
 
+// MongoDB index creation is idempotent: calling createIndex on existing indexes is safe and efficient.
+// This function relies on that behavior to ensure required indexes exist on every startup.
 async function ensureIndexes() {
   await Promise.all([
     menuItems.createIndex({ status: 1, category: 1 }),
