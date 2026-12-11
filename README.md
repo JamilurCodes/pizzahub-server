@@ -167,12 +167,37 @@ npm run make-admin -- owner@example.com
 
 ## Stripe webhook
 
+Install the CLI once (Windows):
+
 ```bash
-stripe listen --forward-to localhost:5000/api/stripe/webhook
+winget install --id Stripe.StripeCli -e
+# or download the Windows build from https://github.com/stripe/stripe-cli/releases
 ```
 
-Store the `whsec_...` value printed by the CLI in `STRIPE_WEBHOOK_SECRET`. Without it the
-endpoint returns `503` and no payment can activate Premium.
+Set `STRIPE_API_KEY` to the same test secret key (`sk_test_...`) so the CLI can authenticate
+without a browser login, then forward the four events this API handles. Recent CLI versions
+require an explicit `--events` list:
+
+```bash
+stripe listen \
+  --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired \
+  --forward-to localhost:5000/api/stripe/webhook
+```
+
+Store the `whsec_...` value printed by the CLI in `STRIPE_WEBHOOK_SECRET` and restart the API.
+Without it the endpoint returns `503` and no payment can activate Premium. The CLI's signing
+secret can change when the listener session changes, so update the value and restart if webhooks
+start returning `400 Invalid Stripe signature`.
+
+Confirm forwarding with a synthetic event (expect `200`; it has no PizzaHub metadata, so it will
+not grant Premium):
+
+```bash
+stripe trigger checkout.session.completed
+```
+
+For a complete upgrade, run Checkout as a free vendor and pay with `4242 4242 4242 4242`. The
+listener should log `checkout.session.completed [200]` and the vendor becomes Premium.
 
 For production, use a live `sk_live_...` key and the endpoint's signing secret from the Stripe
 dashboard, and register a publicly reachable URL such as
