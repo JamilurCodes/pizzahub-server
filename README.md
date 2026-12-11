@@ -4,6 +4,14 @@ REST API for **PizzaHub**, a role-based pizza ordering and delivery platform. Th
 lives in a separate repository; this service owns the business data (menu items, orders,
 subscriptions), the Stripe webhook and the server-side authorization rules.
 
+## Links
+
+| Resource | URL |
+| --- | --- |
+| Live API | *add the deployed API URL here (e.g. `https://pizzahub-api.onrender.com`)* |
+| Server repository | <https://github.com/JamilurCodes/pizzahub-server> |
+| Client repository | <https://github.com/JamilurCodes/pizzahub-client> |
+
 ## Features
 
 - **Public menu API** — approved items only, with search by name, category/location filters,
@@ -164,6 +172,23 @@ server:
 ```bash
 npm run make-admin -- owner@example.com
 ```
+
+## Deployment (Render)
+
+`render.yaml` is a ready-to-use Blueprint for this repository.
+
+1. Push the repository, then in Render choose **New → Blueprint** and select this repo.
+2. The blueprint sets `NODE_ENV=production`, `NODE_VERSION` and the build/start commands. Every
+   secret is marked `sync: false`, so Render prompts for it:
+   `MONGODB_URI`, `BETTER_AUTH_URL` (the **client** origin), `CLIENT_URL` (also the client origin),
+   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `IMGBB_API_KEY`.
+3. `GET /api/health` is the health check. The API validates its environment on boot and exits with
+   a readable message when a required value is missing, so check the logs first if a deploy fails.
+4. After the first deploy, add the production Stripe webhook at
+   `https://<api-host>/api/stripe/webhook` and restart with the new `STRIPE_WEBHOOK_SECRET`.
+
+The Express server must stay publicly reachable: it fetches the client's `/api/auth/jwks` endpoint
+on every cold start to verify tokens.
 
 ## Stripe webhook
 
