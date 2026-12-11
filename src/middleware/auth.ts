@@ -5,6 +5,7 @@ import { env } from "../config/env.js";
 import { users } from "../db/mongo.js";
 import { HttpError } from "../lib/http-error.js";
 import { toAuthUser } from "../lib/mappers.js";
+import { attachAuth, getAuth } from "../lib/request-auth.js";
 import type { Role } from "../types.js";
 
 /**
@@ -57,8 +58,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       throw new HttpError(403, "Your account has been blocked. Contact support for help.");
     }
 
-    req.user = toAuthUser(doc);
-    req.auth = { token };
+    attachAuth(req, { user: toAuthUser(doc), auth: { token } });
     next();
   } catch (error) {
     next(error);
@@ -67,12 +67,14 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 
 export function requireRole(...roles: Role[]) {
   return (req: Request, _res: Response, next: NextFunction) => {
-    if (!req.user) {
+    const state = getAuth(req);
+
+    if (!state) {
       next(new HttpError(401, "Authentication required"));
       return;
     }
 
-    if (!roles.includes(req.user.role)) {
+    if (!roles.includes(state.user.role)) {
       next(new HttpError(403, "You do not have access to this resource"));
       return;
     }

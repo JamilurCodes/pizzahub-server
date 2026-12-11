@@ -4,6 +4,7 @@ import { z } from "zod";
 import { menuItems, orders, transactions, users } from "../db/mongo.js";
 import { HttpError } from "../lib/http-error.js";
 import { attachVendors, vendorsByIds } from "../lib/mappers.js";
+import { requireUser } from "../lib/request-auth.js";
 import { serialize } from "../lib/serialize.js";
 import { assertCanActivateItem } from "../lib/subscription.js";
 import {
@@ -118,7 +119,7 @@ adminRouter.get("/users", async (req, res) => {
 });
 
 adminRouter.patch("/users/:id/block", async (req, res) => {
-  const actor = req.user!;
+  const actor = requireUser(req);
   const id = parse(objectIdSchema, req.params.id);
   const input = parse(z.object({ isBlocked: z.boolean() }), req.body);
 

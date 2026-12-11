@@ -4,6 +4,7 @@ import { z } from "zod";
 import { menuItems, orders } from "../db/mongo.js";
 import { HttpError } from "../lib/http-error.js";
 import { vendorsByIds } from "../lib/mappers.js";
+import { requireUser } from "../lib/request-auth.js";
 import { serialize } from "../lib/serialize.js";
 import { objectIdSchema, parse, toObjectId } from "../lib/validation.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
@@ -27,7 +28,7 @@ const createOrderSchema = z.object({
 });
 
 ordersRouter.post("/", requireRole("customer", "vendor"), async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
   const input = parse(createOrderSchema, req.body);
 
   const item = await menuItems.findOne({ _id: toObjectId(input.itemId) });
@@ -84,7 +85,7 @@ ordersRouter.post("/", requireRole("customer", "vendor"), async (req, res) => {
 });
 
 ordersRouter.get("/mine", requireRole("customer", "vendor"), async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
 
   const docs = await orders
     .find({ customerId: new ObjectId(user.id) })
@@ -104,7 +105,7 @@ ordersRouter.get("/mine", requireRole("customer", "vendor"), async (req, res) =>
 });
 
 ordersRouter.patch("/:id/cancel", requireRole("customer", "vendor"), async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
   const id = parse(objectIdSchema, req.params.id);
   const orderId = toObjectId(id);
   const customerId = new ObjectId(user.id);

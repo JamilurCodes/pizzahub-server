@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { menuItems, orders, users } from "../db/mongo.js";
 import { HttpError } from "../lib/http-error.js";
+import { requireUser } from "../lib/request-auth.js";
 import { serialize } from "../lib/serialize.js";
 import { assertCanActivateItem } from "../lib/subscription.js";
 import { objectIdSchema, parse, toObjectId } from "../lib/validation.js";
@@ -35,7 +36,7 @@ const updateMenuItemSchema = menuItemSchema
   .extend({ status: z.enum(["approved", "inactive"]).optional() });
 
 vendorRouter.get("/overview", async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
   const vendorId = new ObjectId(user.id);
 
   const [totalItems, activeItems, pendingOrders, acceptedOrders] = await Promise.all([
@@ -60,7 +61,7 @@ vendorRouter.get("/overview", async (req, res) => {
 });
 
 vendorRouter.get("/menu", async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
 
   const items = await menuItems
     .find({ vendorId: new ObjectId(user.id) })
@@ -71,7 +72,7 @@ vendorRouter.get("/menu", async (req, res) => {
 });
 
 vendorRouter.post("/menu", async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
   const input = parse(menuItemSchema, req.body);
   const now = new Date();
 
@@ -95,7 +96,7 @@ vendorRouter.post("/menu", async (req, res) => {
 });
 
 vendorRouter.patch("/menu/:id", async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
   const id = parse(objectIdSchema, req.params.id);
   const input = parse(updateMenuItemSchema, req.body);
 
@@ -171,7 +172,7 @@ vendorRouter.patch("/menu/:id", async (req, res) => {
 });
 
 vendorRouter.delete("/menu/:id", async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
   const id = parse(objectIdSchema, req.params.id);
 
   const result = await menuItems.deleteOne({
@@ -187,7 +188,7 @@ vendorRouter.delete("/menu/:id", async (req, res) => {
 });
 
 vendorRouter.get("/orders", async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
 
   const docs = await orders
     .find({ vendorId: new ObjectId(user.id) })
@@ -226,7 +227,7 @@ vendorRouter.get("/orders", async (req, res) => {
 });
 
 vendorRouter.patch("/orders/:id/status", async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
   const id = parse(objectIdSchema, req.params.id);
   const input = parse(z.object({ status: z.enum(["accepted", "rejected"]) }), req.body);
   const orderId = toObjectId(id);

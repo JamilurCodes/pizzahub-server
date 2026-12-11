@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { env } from "../config/env.js";
 import { HttpError } from "../lib/http-error.js";
+import { requireUser } from "../lib/request-auth.js";
 import { getStripe } from "../lib/stripe.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 
@@ -9,7 +10,7 @@ export const subscriptionsRouter = Router();
 subscriptionsRouter.use(requireAuth, requireRole("vendor"));
 
 subscriptionsRouter.get("/status", (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
 
   res.json({
     subscription: {
@@ -20,7 +21,7 @@ subscriptionsRouter.get("/status", (req, res) => {
 });
 
 subscriptionsRouter.post("/checkout", async (req, res) => {
-  const user = req.user!;
+  const user = requireUser(req);
 
   if (user.subscriptionPlan === "premium") {
     throw new HttpError(409, "Your Premium subscription is already active");
