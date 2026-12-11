@@ -1,0 +1,39 @@
+# Render Blueprint for the PizzaHub API.
+# Create a Blueprint from this repository, then fill in the secrets marked
+# `sync: false` in the Render dashboard. `PORT` is injected by Render.
+services:
+  - type: web
+    name: pizzahub-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DB_NAME
+        value: pizzahub
+      - key: MONGODB_URI
+        sync: false
+      # Must be the deployed client origin, e.g. https://pizzahub.vercel.app
+      - key: BETTER_AUTH_URL
+        sync: false
+      # CORS allow-list; also the client origin.
+      - key: CLIENT_URL
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PREMIUM_AMOUNT
+        value: "1999"
+      - key: STRIPE_CURRENCY
+        value: usd
+      - key: STRIPE_PREMIUM_DAYS
+        value: "30"
+      - key: IMGBB_API_KEY
+        sync: false
