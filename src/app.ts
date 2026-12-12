@@ -1,6 +1,9 @@
 import cors from "cors";
 import express from "express";
+
 import { env } from "./config/env.js";
+import { connectDb } from "./db/mongo.js";
+
 import { errorHandler, notFound } from "./middleware/error-handler.js";
 import { adminRouter } from "./routes/admin.js";
 import { meRouter } from "./routes/me.js";
@@ -24,23 +27,47 @@ export function createApp() {
     }),
   );
 
-  // Stripe signs the raw body, so this route must be registered before the
-  // JSON parser turns it into an object.
+  const health = (
+    _req: express.Request,
+    res: express.Response,
+  ) => {
+    res.json({
+      status: "ok",
+      uptime: process.uptime(),
+    });
+  };
+
+  // Health checks do not require a database connection.
+  app.get("/health", health);
+  app.get("/api/health", health);
+
+  // Initialize MongoDB before database-dependent routes.
+  app.use(async (_req, _res, next) => {
+    try {
+      await connectDb();
+      next();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Stripe needs the raw request body for signature verification.
   app.post(
     "/api/stripe/webhook",
-    express.raw({ type: "application/json", limit: "1mb" }),
+    express.raw({
+      type: "application/json",
+      limit: "1mb",
+    }),
     stripeWebhookHandler,
   );
 
   app.use(express.json({ limit: "1mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "1mb" }));
-
-  const health = (_req: express.Request, res: express.Response) => {
-    res.json({ status: "ok", uptime: process.uptime() });
-  };
-
-  app.get("/health", health);
-  app.get("/api/health", health);
+  app.use(
+    express.urlencoded({
+      extended: true,
+      limit: "1mb",
+    }),
+  );
 
   app.use("/api/me", meRouter);
   app.use("/api/menu", menuRouter);
@@ -55,3 +82,8 @@ export function createApp() {
 
   return app;
 }
+
+// Vercel recognizes this as the Express application.
+const app = createApp();
+
+export default app;

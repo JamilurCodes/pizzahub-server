@@ -1,13 +1,15 @@
-import { createApp } from "./app.js";
+import app from "./app.js";
+
 import { env } from "./config/env.js";
 import { closeDb, connectDb } from "./db/mongo.js";
 
 async function main() {
   await connectDb();
 
-  const app = createApp();
   const server = app.listen(env.PORT, () => {
-    console.log(`PizzaHub API listening on http://localhost:${env.PORT}`);
+    console.log(
+      `PizzaHub API listening on http://localhost:${env.PORT}`,
+    );
   });
 
   const shutdown = (signal: string) => {

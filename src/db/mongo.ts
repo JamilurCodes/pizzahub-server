@@ -20,13 +20,25 @@ export const menuItems = db.collection<MenuItemDocument>("menuItems");
 export const orders = db.collection<OrderDocument>("orders");
 export const transactions = db.collection<TransactionDocument>("transactions");
 
-export async function connectDb() {
-  await client.connect();
-  await ensureIndexes();
+let connectionPromise: Promise<void> | undefined;
+
+export function connectDb(): Promise<void> {
+  if (!connectionPromise) {
+    connectionPromise = (async () => {
+      await client.connect();
+      await ensureIndexes();
+    })().catch((error: unknown) => {
+      connectionPromise = undefined;
+      throw error;
+    });
+  }
+
+  return connectionPromise;
 }
 
 export async function closeDb() {
   await client.close();
+  connectionPromise = undefined;
 }
 
 // MongoDB index creation is idempotent: calling createIndex on existing indexes is safe and efficient.
