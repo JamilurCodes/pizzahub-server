@@ -8,6 +8,7 @@ subscriptions), the Stripe webhook and the server-side authorization rules.
 
 | Resource | URL |
 | --- | --- |
+| Live client | <https://pizzahub-six-client.vercel.app> |
 | Live API | <https://pizzahub-server-six-pi.vercel.app> |
 | Server repository | <https://github.com/JamilurCodes/pizzahub-server> |
 | Client repository | <https://github.com/JamilurCodes/pizzahub-client> |
