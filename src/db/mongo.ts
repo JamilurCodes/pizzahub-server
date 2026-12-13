@@ -51,6 +51,10 @@ async function ensureIndexes() {
     orders.createIndex({ customerId: 1, createdAt: -1 }),
     orders.createIndex({ vendorId: 1, status: 1 }),
     orders.createIndex({ itemId: 1, deliveryDate: 1 }),
+    // Duplicate-order protection queries customer + item + delivery day.
+    orders.createIndex({ customerId: 1, itemId: 1, deliveryDate: 1 }),
+    users.createIndex({ role: 1, createdAt: -1 }),
+    users.createIndex({ createdAt: -1 }),
     transactions.createIndex(
       { stripeSessionId: 1 },
       { unique: true, name: "stripeSessionId_unique" },

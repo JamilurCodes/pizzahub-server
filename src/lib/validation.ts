@@ -28,6 +28,23 @@ export function escapeRegex(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Accepts only absolute http(s) URLs; `javascript:` and `data:` are rejected. */
+export function isHttpUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Shared image validator for menu items, so every stored image is safe to render. */
+export const imageUrlSchema = z
+  .string()
+  .trim()
+  .max(2048, "Image URL is too long")
+  .refine(isHttpUrl, "Images must be http(s) URLs");
+
 export function toObjectId(value: string) {
   return new ObjectId(value);
 }

@@ -3,7 +3,7 @@ import type { Filter } from "mongodb";
 import { z } from "zod";
 import { menuItems, orders, transactions, users } from "../db/mongo.js";
 import { HttpError } from "../lib/http-error.js";
-import { attachVendors, vendorsByIds } from "../lib/mappers.js";
+import { attachVendors, isPremium, vendorsByIds } from "../lib/mappers.js";
 import { requireUser } from "../lib/request-auth.js";
 import { serialize } from "../lib/serialize.js";
 import { assertCanActivateItem } from "../lib/subscription.js";
@@ -108,7 +108,14 @@ adminRouter.get("/users", async (req, res) => {
   ]);
 
   res.json({
-    users: serialize(docs),
+    // Report the effective plan, so an expired Premium subscription is shown
+    // as Free even though the stored flag is still `premium`.
+    users: serialize(
+      docs.map((doc) => ({
+        ...doc,
+        subscriptionPlan: isPremium(doc) ? "premium" : "free",
+      })),
+    ),
     pagination: {
       page: query.page,
       limit: query.limit,
@@ -137,10 +144,21 @@ adminRouter.patch("/users/:id/block", async (req, res) => {
     throw new HttpError(403, "Admin accounts cannot be blocked");
   }
 
+  const now = new Date();
+
   await users.updateOne(
     { _id: target._id },
-    { $set: { isBlocked: input.isBlocked, updatedAt: new Date() } },
+    { $set: { isBlocked: input.isBlocked, updatedAt: now } },
   );
+
+  if (input.isBlocked && target.role === "vendor") {
+    // A blocked vendor cannot fulfil orders, so stop their listings from
+    // accepting new ones. They can reactivate items after being unblocked.
+    await menuItems.updateMany(
+      { vendorId: target._id, status: "approved" },
+      { $set: { status: "inactive", updatedAt: now } },
+    );
+  }
 
   res.json({ id, isBlocked: input.isBlocked });
 });
@@ -204,6 +222,10 @@ adminRouter.patch("/menu/:id/status", async (req, res) => {
     { $set: { status: input.status, updatedAt: new Date() } },
     { returnDocument: "after" },
   );
+
+  if (!updated) {
+    throw new HttpError(404, "Menu item not found");
+  }
 
   res.json({ item: serialize(updated) });
 });

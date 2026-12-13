@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { env } from "../config/env.js";
 import { HttpError } from "../lib/http-error.js";
+import { isPremium } from "../lib/mappers.js";
 import { requireUser } from "../lib/request-auth.js";
 import { getStripe } from "../lib/stripe.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
@@ -14,7 +15,9 @@ subscriptionsRouter.get("/status", (req, res) => {
 
   res.json({
     subscription: {
-      plan: user.subscriptionPlan,
+      // Report the effective plan: an expired Premium subscription must read
+      // as free so the UI and the payment poll do not show a stale upgrade.
+      plan: isPremium(user) ? "premium" : "free",
       expiresAt: user.subscriptionExpiresAt,
     },
   });
@@ -23,7 +26,9 @@ subscriptionsRouter.get("/status", (req, res) => {
 subscriptionsRouter.post("/checkout", async (req, res) => {
   const user = requireUser(req);
 
-  if (user.subscriptionPlan === "premium") {
+  // Only an unexpired subscription blocks a new checkout; otherwise a vendor
+  // whose Premium lapsed could never buy it again.
+  if (isPremium(user)) {
     throw new HttpError(409, "Your Premium subscription is already active");
   }
 

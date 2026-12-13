@@ -90,6 +90,11 @@ export type TransactionDocument = {
   stripeSubscriptionId?: string | null;
   status: TransactionStatus;
   createdAt: Date;
+  /**
+   * Set when a webhook claims this session for activation. It keeps concurrent
+   * or replayed Stripe deliveries from extending the same subscription twice.
+   */
+  fulfilledAt?: Date;
 };
 
 export type VendorSummary = {

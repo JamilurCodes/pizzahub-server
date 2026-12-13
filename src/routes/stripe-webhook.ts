@@ -1,9 +1,13 @@
 import type { Request, Response } from "express";
-import { MongoServerError, ObjectId } from "mongodb";
+import {
+  MongoServerError,
+  ObjectId,
+  type WithId,
+} from "mongodb";
 import type Stripe from "stripe";
 import { env } from "../config/env.js";
 import { transactions, users } from "../db/mongo.js";
-import { addDays } from "../lib/mappers.js";
+import { addDays, isPremium } from "../lib/mappers.js";
 import { getStripe } from "../lib/stripe.js";
 import type { TransactionDocument } from "../types.js";
 
@@ -30,40 +34,79 @@ function baseTransaction(session: Stripe.Checkout.Session): TransactionDocument 
   };
 }
 
-async function insertOnce(record: TransactionDocument) {
-  try {
-    await transactions.insertOne(record);
-    return true;
-  } catch (error) {
-    // The unique index on stripeSessionId makes retries idempotent.
-    if (error instanceof MongoServerError && error.code === 11000) return false;
-    throw error;
-  }
+function isDuplicateKey(error: unknown) {
+  return error instanceof MongoServerError && error.code === 11000;
 }
 
+/**
+ * Claims a checkout session exactly once, then grants Premium.
+ *
+ * The transaction row is the idempotency record. `fulfilledAt` is written
+ * before the user update so a replay (or two webhook deliveries racing) cannot
+ * extend the same subscription twice. If the user update fails, the claim is
+ * released again and the handler returns 500 so Stripe retries the event.
+ */
 async function activatePremium(session: Stripe.Checkout.Session) {
   const record = baseTransaction(session);
 
   if (!record) return;
 
-  record.status = "succeeded";
-
-  const inserted = await insertOnce(record);
-
-  if (!inserted) return;
-
   const now = new Date();
+  let claimed: WithId<TransactionDocument> | null = null;
 
-  await users.updateOne(
-    { _id: record.vendorId },
-    {
-      $set: {
-        subscriptionPlan: "premium",
-        subscriptionExpiresAt: addDays(now, env.STRIPE_PREMIUM_DAYS),
-        updatedAt: now,
+  try {
+    claimed = await transactions.findOneAndUpdate(
+      {
+        stripeSessionId: record.stripeSessionId,
+        status: { $ne: "succeeded" },
+        fulfilledAt: { $exists: false },
       },
-    },
-  );
+      {
+        $setOnInsert: record,
+        $set: { fulfilledAt: now },
+      },
+      { upsert: true, returnDocument: "after" },
+    );
+  } catch (error) {
+    // A concurrent delivery already inserted or claimed this session.
+    if (isDuplicateKey(error)) return;
+    throw error;
+  }
+
+  if (!claimed) return;
+
+  try {
+    const vendor = await users.findOne({ _id: record.vendorId });
+
+    if (vendor) {
+      const currentExpiry = vendor.subscriptionExpiresAt;
+
+      // Extend an already-active plan instead of shortening it on renewal.
+      const base = isPremium(vendor) && currentExpiry && currentExpiry > now ? currentExpiry : now;
+
+      await users.updateOne(
+        { _id: record.vendorId },
+        {
+          $set: {
+            subscriptionPlan: "premium",
+            subscriptionExpiresAt: addDays(base, env.STRIPE_PREMIUM_DAYS),
+            updatedAt: now,
+          },
+        },
+      );
+    }
+
+    await transactions.updateOne(
+      { _id: claimed._id },
+      { $set: { status: "succeeded" } },
+    );
+  } catch (error) {
+    await transactions
+      .updateOne({ _id: claimed._id }, { $unset: { fulfilledAt: "" } })
+      .catch(() => undefined);
+
+    throw error;
+  }
 }
 
 async function recordFailedPayment(session: Stripe.Checkout.Session) {
@@ -72,11 +115,22 @@ async function recordFailedPayment(session: Stripe.Checkout.Session) {
   if (!record) return;
 
   record.status = "failed";
-  await insertOnce(record);
+
+  try {
+    // Never overwrite a succeeded row for the same checkout session.
+    await transactions.updateOne(
+      { stripeSessionId: record.stripeSessionId },
+      { $setOnInsert: record },
+      { upsert: true },
+    );
+  } catch (error) {
+    if (isDuplicateKey(error)) return;
+    throw error;
+  }
 }
 
 export async function stripeWebhookHandler(req: Request, res: Response) {
-  if (!env.STRIPE_WEBHOOK_SECRET) {
+  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET) {
     res.status(503).json({ message: "Stripe webhook is not configured" });
     return;
   }

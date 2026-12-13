@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { MongoServerError } from "mongodb";
+import { MulterError } from "multer";
 import { ZodError } from "zod";
 import { env } from "../config/env.js";
 import { HttpError } from "../lib/http-error.js";
@@ -35,8 +36,29 @@ export function errorHandler(
     return;
   }
 
+  if (error instanceof MulterError) {
+    res.status(400).json({
+      message:
+        error.code === "LIMIT_FILE_SIZE"
+          ? "The image is too large. The maximum upload size is 5 MB."
+          : "The uploaded file could not be processed",
+    });
+    return;
+  }
+
   if (error instanceof MongoServerError && error.code === 11000) {
     res.status(409).json({ message: "A record with that value already exists" });
+    return;
+  }
+
+  // body-parser reports oversized JSON bodies as a 413 error.
+  if (
+    error &&
+    typeof error === "object" &&
+    "status" in error &&
+    (error as { status?: unknown }).status === 413
+  ) {
+    res.status(413).json({ message: "The request body is too large" });
     return;
   }
 

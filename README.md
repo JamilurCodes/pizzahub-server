@@ -8,7 +8,7 @@ subscriptions), the Stripe webhook and the server-side authorization rules.
 
 | Resource | URL |
 | --- | --- |
-| Live API | *add the deployed API URL here (e.g. `https://pizzahub-api.onrender.com`)* |
+| Live API | <https://pizzahub-server-six-pi.vercel.app> |
 | Server repository | <https://github.com/JamilurCodes/pizzahub-server> |
 | Client repository | <https://github.com/JamilurCodes/pizzahub-client> |
 
@@ -21,7 +21,8 @@ subscriptions), the Stripe webhook and the server-side authorization rules.
 - **Vendor tools** — dashboard counters, menu CRUD with ownership checks, accept/reject pending
   orders, free-plan limit of three active items.
 - **Admin tools** — platform statistics, user search/filter, block/unblock, menu moderation,
-  read-only transaction history.
+  read-only transaction history. Blocking a vendor also deactivates their approved listings so
+  customers cannot order from a store that can no longer fulfil requests.
 - **Stripe** — Premium subscription Checkout for vendors; Premium is activated only from a
   signature-verified, idempotent webhook event.
 - **ImgBB** — server-side image uploads for menu items (the API key never reaches the browser).
@@ -77,6 +78,9 @@ npm start
 
 `.env` is git-ignored. Never commit real credentials.
 
+`SEED_PASSWORD` and `SEED_ALLOW_PRODUCTION` are only read by `npm run seed`; the
+running API ignores them.
+
 ### Demo data
 
 `npm run seed` fills the database with a realistic marketplace and migrates menu
@@ -85,6 +89,12 @@ no status). It is safe to run more than once and only touches the demo accounts
 listed below, so real users are never modified. Existing demo accounts are reused;
 the script does not reset their passwords, so delete an account first if the
 documented password no longer works.
+
+Legacy menu rows are removed only after their content has been copied into a new
+per-vendor document. Any legacy row that does not match a seed item is left
+untouched, so the migration cannot silently discard unrelated data. Because the
+seed rewrites demo documents, it refuses to run with `NODE_ENV=production` unless
+`SEED_ALLOW_PRODUCTION=true` is set deliberately.
 
 ```bash
 # The client must be running: the script signs the demo accounts up through
@@ -107,12 +117,11 @@ queue, one rejected and one inactive item, 6 orders across every status and one
 succeeded transaction. `Crust & Ember` is seeded as Premium so the premium badge
 and the featured placement can be demonstrated without Stripe.
 
-
 ## API overview
 
 | Method | Route                            | Access            |
 | ------ | -------------------------------- | ----------------- |
-| GET    | `/health`                        | public            |
+| GET    | `/health`, `/api/health`         | public            |
 | GET    | `/api/menu`                      | public            |
 | GET    | `/api/menu/featured`             | public            |
 | GET    | `/api/menu/:id`                  | public            |
@@ -173,6 +182,40 @@ server:
 npm run make-admin -- owner@example.com
 ```
 
+## Deployment (Vercel)
+
+The API is deployed to Vercel as a single Express service. Vercel's zero-configuration Express
+support mounts `src/app.ts` (the default export) as the function entrypoint, so no `api/`
+wrapper is needed. `vercel.json` pins that entrypoint and rewrites every request to the service;
+`src/index.ts` remains the local/standalone listener.
+
+1. Link the repository once: `npx vercel link` (or import the repo at <https://vercel.com/new>).
+2. Add these environment variables for Production (and Preview):
+
+   | Variable | Value |
+   | --- | --- |
+   | `NODE_ENV` | `production` |
+   | `MONGODB_URI` | the Atlas connection string |
+   | `DB_NAME` | `pizzahub` |
+   | `BETTER_AUTH_URL` | deployed **client** origin, e.g. `https://pizzahub-six-client.vercel.app` |
+   | `CLIENT_URL` | same client origin (CORS) |
+   | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe keys (see below) |
+   | `STRIPE_PREMIUM_AMOUNT`, `STRIPE_CURRENCY`, `STRIPE_PREMIUM_DAYS` | optional overrides |
+   | `IMGBB_API_KEY` | enables `/api/uploads` |
+
+3. Deploy: `npx vercel deploy --prod`.
+4. Verify `https://<api-domain>/health` and `/api/health` return `{"status":"ok"}`.
+5. `BETTER_AUTH_URL` and `CLIENT_URL` must be the deployed client origin. Until the client is
+   live (and Deployment Protection is off for both projects), protected routes cannot verify
+   JWTs — the API fetches `<BETTER_AUTH_URL>/api/auth/jwks` on demand.
+6. Register the production Stripe webhook at `https://<api-domain>/api/stripe/webhook` and put its
+   signing secret in `STRIPE_WEBHOOK_SECRET`; the value printed by `stripe listen` only verifies
+   local CLI events.
+
+`.vercelignore` keeps `.env` files out of CLI uploads; runtime secrets come from the Vercel
+project settings. Push-to-deploy requires connecting the GitHub repository to the project
+(`npx vercel git connect`); CLI deploys work without it.
+
 ## Deployment (Render)
 
 `render.yaml` is a ready-to-use Blueprint for this repository.
@@ -230,10 +273,12 @@ dashboard, and register a publicly reachable URL such as
 origins as well.
 
 Only `checkout.session.completed` / `checkout.session.async_payment_succeeded` with
-`payment_status === "paid"` activate Premium. The transaction row is inserted first and the unique
-index on `stripeSessionId` makes retries idempotent, so a replayed event cannot extend a
-subscription twice. Expired or failed sessions are recorded as `failed` transactions and never
-grant Premium.
+`payment_status === "paid"` activate Premium. The unique index on `stripeSessionId` is the
+idempotency key: the handler claims the session by writing `fulfilledAt`, then grants or extends
+Premium, then marks the transaction `succeeded`. A replay or a second concurrent delivery cannot
+extend the same subscription twice. If the database update fails after the claim, the claim is
+released and the handler returns `500` so Stripe retries the event. Expired or failed sessions are
+recorded as `failed` transactions and never grant Premium.
 
 ## Collections
 

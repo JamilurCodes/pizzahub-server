@@ -363,6 +363,15 @@ async function ensureAccount(seed: AccountSeed) {
 }
 
 async function main() {
+  // A production database may contain real orders and menu rows. The seed
+  // rewrites demo documents, so require an explicit opt-in there.
+  if (env.isProduction && process.env.SEED_ALLOW_PRODUCTION !== "true") {
+    throw new Error(
+      "Refusing to seed with NODE_ENV=production. " +
+        "Set SEED_ALLOW_PRODUCTION=true only when you really mean to run the demo seed against this database.",
+    );
+  }
+
   if (!PASSWORD || PASSWORD.length < 6) {
     throw new Error(
       "Set SEED_PASSWORD (at least 6 characters) before running npm run seed.",
@@ -384,12 +393,7 @@ async function main() {
   );
 
   if (legacy.length) {
-    const removed = await menuItems.deleteMany({
-      vendorId: { $exists: false },
-    });
-    console.log(
-      `Migrated ${legacy.length} legacy menu rows (removed ${removed.deletedCount} outdated documents).`,
-    );
+    console.log(`Found ${legacy.length} legacy menu rows to migrate.`);
   }
 
   const accountDocs = new Map<string, WithId<UserDocument>>();
@@ -425,6 +429,7 @@ async function main() {
 
   const now = Date.now();
   const savedItems = new Map<string, WithId<MenuItemDocument>>();
+  const migratedNames = new Set<string>();
 
   for (const [index, seed] of itemSeeds.entries()) {
     const legacyItem = legacyByName.get(seed.itemName);
@@ -457,7 +462,33 @@ async function main() {
       throw new Error(`Could not upsert menu item ${seed.itemName}`);
     }
 
+    if (legacyItem) {
+      migratedNames.add(seed.itemName);
+    }
+
     savedItems.set(seed.itemName, result);
+  }
+
+  // Only remove legacy rows whose content was copied into a new document.
+  // Any legacy row that does not match a seed is left untouched instead of
+  // being silently deleted.
+  if (migratedNames.size) {
+    const removed = await menuItems.deleteMany({
+      vendorId: { $exists: false },
+      itemName: { $in: [...migratedNames] },
+    });
+
+    console.log(`Migrated ${migratedNames.size} legacy menu rows (removed ${removed.deletedCount}).`);
+  }
+
+  const unmatched = legacy.filter(
+    (item) => !item.itemName || !migratedNames.has(item.itemName),
+  );
+
+  if (unmatched.length) {
+    console.warn(
+      `Left ${unmatched.length} legacy menu row(s) untouched because they did not match a seed item.`,
+    );
   }
 
   const itemByName = (name: string) => {

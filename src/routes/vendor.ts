@@ -3,10 +3,16 @@ import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { menuItems, orders, users } from "../db/mongo.js";
 import { HttpError } from "../lib/http-error.js";
+import { isPremium } from "../lib/mappers.js";
 import { requireUser } from "../lib/request-auth.js";
 import { serialize } from "../lib/serialize.js";
 import { assertCanActivateItem } from "../lib/subscription.js";
-import { objectIdSchema, parse, toObjectId } from "../lib/validation.js";
+import {
+  imageUrlSchema,
+  objectIdSchema,
+  parse,
+  toObjectId,
+} from "../lib/validation.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import {
   FREE_ACTIVE_ITEM_LIMIT,
@@ -26,7 +32,7 @@ const menuItemSchema = z.object({
   price: z.coerce.number().positive("Price must be greater than zero").max(100_000),
   location: z.string().trim().min(2, "Location is required").max(120),
   images: z
-    .array(z.string().url("Images must be valid URLs"))
+    .array(imageUrlSchema)
     .min(1, "Upload at least one image")
     .max(4),
 });
@@ -46,16 +52,19 @@ vendorRouter.get("/overview", async (req, res) => {
     orders.countDocuments({ vendorId, status: "accepted" }),
   ]);
 
+  // `subscriptionPlan` keeps the last purchased plan, so an expired Premium
+  // account must still be reported (and limited) as free.
+  const premium = isPremium(user);
+
   res.json({
     overview: {
       totalItems,
       activeItems,
       pendingOrders,
       acceptedOrders,
-      subscriptionPlan: user.subscriptionPlan,
+      subscriptionPlan: premium ? "premium" : "free",
       subscriptionExpiresAt: user.subscriptionExpiresAt,
-      activeItemLimit:
-        user.subscriptionPlan === "premium" ? null : FREE_ACTIVE_ITEM_LIMIT,
+      activeItemLimit: premium ? null : FREE_ACTIVE_ITEM_LIMIT,
     },
   });
 });
@@ -167,6 +176,10 @@ vendorRouter.patch("/menu/:id", async (req, res) => {
     { $set: update },
     { returnDocument: "after" },
   );
+
+  if (!updated) {
+    throw new HttpError(404, "Menu item not found");
+  }
 
   res.json({ item: serialize(updated) });
 });

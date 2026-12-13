@@ -16,6 +16,12 @@ export async function assertCanActivateItem(vendorId: ObjectId) {
     throw new HttpError(404, "Vendor not found");
   }
 
+  if (vendor.isBlocked) {
+    // A blocked vendor cannot receive new orders, so their items must not be
+    // approved even if they were submitted before the block was applied.
+    throw new HttpError(409, "This vendor is blocked and their items cannot be activated");
+  }
+
   if (isPremium(vendor)) return;
 
   const activeItems = await menuItems.countDocuments({
