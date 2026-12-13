@@ -163,6 +163,76 @@ adminRouter.patch("/users/:id/block", async (req, res) => {
   res.json({ id, isBlocked: input.isBlocked });
 });
 
+const roleUpdateSchema = z.object({ role: z.enum(ROLES) });
+
+adminRouter.patch("/users/:id/role", async (req, res) => {
+  const actor = requireUser(req);
+  const id = parse(objectIdSchema, req.params.id);
+  const input = parse(roleUpdateSchema, req.body);
+
+  // An admin must never edit their own role: it would let them lock themselves
+  // out of the dashboard or sidestep the "last admin" rule below.
+  if (id === actor.id) {
+    throw new HttpError(400, "You cannot change your own role");
+  }
+
+  const target = await users.findOne({ _id: toObjectId(id) });
+
+  if (!target) {
+    throw new HttpError(404, "User not found");
+  }
+
+  const previousRole = target.role ?? "customer";
+
+  if (previousRole === input.role) {
+    res.json({ id, role: input.role, previousRole, deactivatedItems: 0 });
+    return;
+  }
+
+  // Blocked accounts cannot sign in, so promoting one would create an admin
+  // who can never use the dashboard. Require an unblock first.
+  if (target.isBlocked) {
+    throw new HttpError(409, "Unblock this account before changing its role");
+  }
+
+  if (previousRole === "admin") {
+    const adminCount = await users.countDocuments({ role: "admin" });
+
+    if (adminCount <= 1) {
+      throw new HttpError(409, "The last admin account cannot be demoted");
+    }
+  }
+
+  const now = new Date();
+  const update: Partial<Pick<UserDocument, "role" | "updatedAt" | "subscriptionPlan">> = {
+    role: input.role,
+    updatedAt: now,
+  };
+
+  if (input.role === "vendor") {
+    // Customer/admin accounts may predate the vendor fields; give them the same
+    // defaults a vendor sign-up receives so the vendor dashboard renders.
+    update.subscriptionPlan = target.subscriptionPlan ?? "free";
+  }
+
+  await users.updateOne({ _id: target._id }, { $set: update });
+
+  let deactivatedItems = 0;
+
+  if (previousRole === "vendor" && input.role !== "vendor") {
+    // A demoted vendor can no longer manage listings or fulfil orders, so take
+    // their items off the storefront instead of leaving orphaned listings.
+    const result = await menuItems.updateMany(
+      { vendorId: target._id, status: { $in: ["approved", "pending"] } },
+      { $set: { status: "inactive", updatedAt: now } },
+    );
+
+    deactivatedItems = result.modifiedCount;
+  }
+
+  res.json({ id, role: input.role, previousRole, deactivatedItems });
+});
+
 adminRouter.get("/menu", async (req, res) => {
   const query = parse(menuQuerySchema, req.query);
   const filter: Filter<MenuItemDocument> = {};

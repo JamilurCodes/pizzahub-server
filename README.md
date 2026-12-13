@@ -142,6 +142,7 @@ and the featured placement can be demonstrated without Stripe.
 | GET    | `/api/admin/overview`            | admin             |
 | GET    | `/api/admin/users`               | admin             |
 | PATCH  | `/api/admin/users/:id/block`     | admin             |
+| PATCH  | `/api/admin/users/:id/role`      | admin             |
 | GET    | `/api/admin/menu`                | admin             |
 | PATCH  | `/api/admin/menu/:id/status`     | admin             |
 | DELETE | `/api/admin/menu/:id`            | admin             |
@@ -181,6 +182,11 @@ server:
 ```bash
 npm run make-admin -- owner@example.com
 ```
+
+Once at least one admin exists, further role changes can be made from the admin dashboard
+(`/dashboard/admin/users` → "Change role"). That endpoint refuses to change the caller's own role,
+to demote the last admin, or to change the role of a blocked account; demoting a vendor also moves
+their approved and pending listings to `inactive` so no orphaned items stay on the storefront.
 
 ## Deployment (Vercel)
 
